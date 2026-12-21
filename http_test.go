@@ -342,3 +342,39 @@ func (b backend) Count() uint64 {
 func (b backend) URL() string {
 	return b.server.URL
 }
+
+func TestClient_sharedCacheRules(t *testing.T) {
+	var hits uint64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddUint64(&hits, 1)
+		w.Header().Set("Cache-Control", "private, max-age=300")
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"user":%q}`, r.Header.Get("Authorization"))
+	}))
+	defer server.Close()
+
+	cfg := &config.Backend{
+		Decoder: encoding.JSONDecoder,
+		ExtraConfig: map[string]interface{}{
+			Namespace: map[string]interface{}{},
+		},
+	}
+	c := NewHTTPClient(cfg, client.NewHTTPClient)(context.Background())
+
+	for _, user := range []string{"alice", "bob"} {
+		req, _ := http.NewRequest(http.MethodGet, server.URL, http.NoBody)
+		req.Header.Set("Authorization", user)
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if want := fmt.Sprintf(`{"user":%q}`, user); string(body) != want {
+			t.Errorf("have %s, want %s", body, want)
+		}
+	}
+	if have := atomic.LoadUint64(&hits); have != 2 {
+		t.Errorf("unexpected number of hits. got: %d, want: 2", have)
+	}
+}

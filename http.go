@@ -57,6 +57,8 @@ func getCachedClient(nextF client.HTTPClientFactory, cache Cache) client.HTTPCli
 			Transport: &httpcache.Transport{
 				Transport: httpClient.Transport,
 				Cache:     cache,
+				// the gateway shares the cache between all its users
+				Shared: true,
 			},
 			CheckRedirect: httpClient.CheckRedirect,
 			Jar:           httpClient.Jar,
